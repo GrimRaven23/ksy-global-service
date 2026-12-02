@@ -289,6 +289,8 @@ export async function duplicateDocument(
 
   return createDocument({
     type: options?.type || source.type,
+    date: source.date ? source.date.toISOString() : undefined,
+    validity: source.validity ? source.validity.toISOString() : undefined,
     ref: source.ref || undefined,
     saleMode: source.saleMode,
     tvaOn: source.tvaOn,

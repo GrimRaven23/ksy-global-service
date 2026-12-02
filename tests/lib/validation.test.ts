@@ -145,6 +145,32 @@ describe("documentCreateSchema", () => {
     });
     expect(result.success).toBe(true);
   });
+
+  it("should accept a valid date string", () => {
+    const result = documentCreateSchema.safeParse({
+      type: "PROFORMA",
+      date: "2026-12-02T00:00:00.000Z",
+      items: [{ designation: "Item 1", quantity: 1, unitPrice: 1000 }],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("should reject an unparseable date instead of failing later with a 500", () => {
+    const result = documentCreateSchema.safeParse({
+      type: "PROFORMA",
+      date: "not-a-date",
+      items: [{ designation: "Item 1", quantity: 1, unitPrice: 1000 }],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("should reject items with zero quantity", () => {
+    const result = documentCreateSchema.safeParse({
+      type: "PROFORMA",
+      items: [{ designation: "Item 1", quantity: 0, unitPrice: 1000 }],
+    });
+    expect(result.success).toBe(false);
+  });
 });
 
 describe("deliveryCreateSchema", () => {

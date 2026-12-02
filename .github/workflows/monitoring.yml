@@ -9,6 +9,7 @@ jobs:
   health-check:
     name: Health Check
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check application health
         run: |
@@ -46,6 +47,7 @@ jobs:
   security-scan:
     name: Periodic Security Check
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
@@ -57,12 +59,26 @@ jobs:
       - run: npm ci
 
       - name: Check for dependency vulnerabilities
-        run: npm audit --audit-level=critical
+        run: npm audit --audit-level=high
 
       - name: Verify no secrets in source
         run: |
-          if grep -rn "password.*=.*['\"]" src/ --include="*.ts" --include="*.tsx" | grep -v "passwordHash" | grep -v "password:" | grep -v "// " | grep -v "verifyPassword" | grep -v "hashPassword" | grep -v "password\b.*z\." | grep -v "test" | grep -v "min("; then
+          echo "Scanning for potential hardcoded secrets..."
+          FOUND=0
+          if grep -rn 'password\s*=\s*"[^"]\{8,\}"' src/ --include="*.ts" --include="*.tsx" 2>/dev/null | grep -v "passwordHash" | grep -v "password:" | grep -v "verifyPassword" | grep -v "hashPassword" | grep -v "z\." | grep -v "\.test\." | grep -v "test-" | grep -v "min(" | grep -v "max(" | grep -v "schema" | grep -v "placeholder" | grep -v "example"; then
+            echo "WARNING: Potential hardcoded passwords found"
+            FOUND=1
+          fi
+          if grep -rn 'api[_-]\?key\s*=\s*"[^"]\{20,\}"' src/ --include="*.ts" --include="*.tsx" 2>/dev/null | grep -v "schema" | grep -v "validation"; then
+            echo "WARNING: Potential hardcoded API keys found"
+            FOUND=1
+          fi
+          if grep -rn 'secret\s*=\s*"[^"]\{20,\}"' src/ --include="*.ts" --include="*.tsx" 2>/dev/null | grep -v "SESSION_SECRET" | grep -v "CSRF_SECRET" | grep -v "schema" | grep -v "validation" | grep -v "env.ts" | grep -v "process.env"; then
             echo "WARNING: Potential hardcoded secrets found"
+            FOUND=1
+          fi
+          if [ "$FOUND" -eq 1 ]; then
+            echo "Review the findings above. If these are false positives, update the scan patterns."
             exit 1
           fi
           echo "No hardcoded secrets detected"

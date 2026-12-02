@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useDebounce } from "@/lib/hooks";
-import { fmtDate, fmtNum, numToWordsFCFA, calcInvoice, todayStr, esc, curYear, padN } from "@/lib/utils";
+import { fmtDate, fmtNum, numToWordsFCFA, calcInvoice, todayStr, curYear, padN, chunkRows } from "@/lib/utils";
 import AppShell from "@/components/AppShell";
 import { Card, SectionTitle, Field, Button, StatusBadge } from "@/components/ui";
 import { useToast } from "@/components/Toast";
@@ -167,14 +167,21 @@ export default function DocumentEditor({ type }: { type: "pf" | "df" }) {
     });
   }, []);
 
-  const calc = calcInvoice(
-    doc.products.map((p) => ({
-      quantity: parseFloat(p.quantity) || 0,
-      unitPrice: parseFloat(p.price) || 0,
-    })),
-    doc.tvaOn,
-    doc.tvaRate
-  );
+  // Single source of truth for line items: the exact same filter feeds the
+  // on-screen totals, the printed table and the saved payload, so printed
+  // totals can never diverge from what is stored (previously calcInvoice ran
+  // on every raw row while buildPayload dropped some, and the print template
+  // mapped calc.items onto doc.products by index → mis-aligned designations).
+  const toItems = (products: Product[]) =>
+    products
+      .filter((p) => p.designation.trim() && parseFloat(p.quantity) > 0)
+      .map((p) => ({
+        designation: p.designation,
+        quantity: parseFloat(p.quantity) || 0,
+        unitPrice: parseFloat(p.price) || 0,
+      }));
+
+  const calc = calcInvoice(toItems(doc.products), doc.tvaOn, doc.tvaRate);
 
   const buildPayload = (data: DocData) => ({
     type: isPF ? "PROFORMA" : "DEFINITIVE",
@@ -189,47 +196,49 @@ export default function DocumentEditor({ type }: { type: "pf" | "df" }) {
     customerAddr: data.clientAddr || undefined,
     customerPhone: data.clientPhone || undefined,
     customerEmail: data.clientEmail || undefined,
-    items: data.products
-      .filter((p) => p.designation.trim() && (p.quantity || p.price))
-      .map((p) => ({
-        designation: p.designation,
-        quantity: parseFloat(p.quantity) || 0,
-        unitPrice: parseFloat(p.price) || 0,
-      })),
+    items: toItems(data.products),
   });
 
   const handleSave = async () => {
     setIsSaving(true);
-    const payload = buildPayload(doc);
+    try {
+      const payload = buildPayload(doc);
 
-    if (doc.id) {
-      const res = await csrfFetch(`/api/documents?id=${doc.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) {
-        isDirty.current = false;
-        toast.success(`${isPF ? "Facture Pro Forma" : "Facture Définitive"} sauvegardée !`);
+      if (doc.id) {
+        const res = await csrfFetch(`/api/documents?id=${doc.id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          isDirty.current = false;
+          toast.success(`${isPF ? "Facture Pro Forma" : "Facture Définitive"} sauvegardée !`);
+        } else {
+          const err = await res.json().catch(() => ({ error: null }));
+          toast.error(err.error || "Erreur lors de la sauvegarde.");
+        }
       } else {
-        toast.error("Erreur lors de la sauvegarde.");
+        const res = await csrfFetch("/api/documents", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}) as Record<string, unknown>);
+        if (data.id) {
+          const id = String(data.id);
+          const num = data.num ? String(data.num) : "";
+          setDoc((prev) => ({ ...prev, id, num }));
+          isDirty.current = false;
+          toast.success(`${isPF ? "Facture Pro Forma" : "Facture Définitive"} créée : ${num}`);
+        } else {
+          toast.error((data.error as string) || "Erreur lors de la création.");
+        }
       }
-    } else {
-      const res = await csrfFetch("/api/documents", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (data.id) {
-        setDoc((prev) => ({ ...prev, id: data.id, num: data.num }));
-        isDirty.current = false;
-        toast.success(`${isPF ? "Facture Pro Forma" : "Facture Définitive"} créée : ${data.num}`);
-      } else {
-        toast.error("Erreur lors de la création.");
-      }
+    } catch {
+      toast.error("Erreur réseau lors de la sauvegarde.");
+    } finally {
+      setIsSaving(false);
     }
-    setIsSaving(false);
   };
 
   const handlePrint = useCallback(async () => {
@@ -857,8 +866,10 @@ export default function DocumentEditor({ type }: { type: "pf" | "df" }) {
           {/* Preview panel */}
           <div className="lg:sticky lg:top-[70px]">
             <div className="text-[10px] font-semibold text-txt2 uppercase tracking-wide mb-1.5">Aperçu du document</div>
-            <div ref={printRef} className="bg-white dark:bg-surface border border-bdr rounded shadow-md overflow-hidden">
-              <DocumentPrintTemplate type={type} doc={doc} company={company} calc={calc} docNum={docNum} />
+            <div ref={printRef} className="bg-white dark:bg-surface border border-bdr rounded shadow-md overflow-x-auto w-fit max-w-full">
+              <div className="preview-pages">
+                <DocumentPrintTemplate type={type} doc={doc} company={company} calc={calc} docNum={docNum} />
+              </div>
             </div>
           </div>
         </div>
@@ -875,6 +886,13 @@ export default function DocumentEditor({ type }: { type: "pf" | "df" }) {
 }
 
 // ─── Print template rendered inside the preview panel ───
+// ─── Print template: one .doc-page per physical A4 sheet ───
+// Page 1 carries the full header/client block, so it holds fewer rows;
+// continuation pages hold more. Sizing is deliberately conservative so
+// content always fits a 210×297mm sheet (nothing is ever clipped).
+const FIRST_PAGE_ROWS = 10;
+const CONT_PAGE_ROWS = 16;
+
 function DocumentPrintTemplate({
   type,
   doc,
@@ -885,19 +903,36 @@ function DocumentPrintTemplate({
   type: string;
   doc: DocData;
   company: Company;
-  calc: ReturnType<typeof calcInvoice>;
+  calc: {
+    items: { designation: string; quantity: number; unitPrice: number; _total: number }[];
+    subtotal: number;
+    tva: number;
+    rate: number;
+    total: number;
+  };
   docNum: string;
 }) {
   const isPF = type === "pf";
+  const title = isPF ? "FACTURE PRO FORMA" : "FACTURE DÉFINITIVE";
+
+  const pages = chunkRows(calc.items, FIRST_PAGE_ROWS, CONT_PAGE_ROWS);
+  const pageStarts = pages.map((_, idx) => pages.slice(0, idx).reduce((sum, p) => sum + p.length, 0));
 
   return (
-    <div className="doc-page text-[9pt]" style={{ transformOrigin: "top left", transform: "scale(0.55)" }}>
+    <>
+      {pages.map((rows, pageIndex) => {
+        const isFirst = pageIndex === 0;
+        const isLast = pageIndex === pages.length - 1;
+        return (
+    <div className="doc-page text-[9pt]" key={`page-${pageIndex}`}>
       <div className="corner-tl" />
       <div className="corner-tr" />
       <div className="corner-bl" />
       <div className="corner-br" />
       <div className="topbar" />
 
+      {isFirst ? (
+        <>
       {/* Header */}
       <div className="hdr">
         <div className="hdr-l">
@@ -906,21 +941,21 @@ function DocumentPrintTemplate({
             <img src="/images/logo.jpeg" alt="KSY" className="logo-img" />
           </div>
           <div className="contact">
-            {company.name && <strong>{esc(company.name)}</strong>}
-            {company.slogan && <><br /><em>{esc(company.slogan)}</em></>}
-            {company.activite && <><br />{esc(company.activite)}</>}
-            {company.city && <><br />{esc(company.city)}</>}
-            {company.phone && <><br />Tél. {esc(company.phone)}</>}
-            {company.email && <><br />{esc(company.email)}</>}
+            {company.name && <strong>{company.name}</strong>}
+            {company.slogan && <><br /><em>{company.slogan}</em></>}
+            {company.activite && <><br />{company.activite}</>}
+            {company.city && <><br />{company.city}</>}
+            {company.phone && <><br />Tél. {company.phone}</>}
+            {company.email && <><br />{company.email}</>}
           </div>
         </div>
         <div className="hdr-r">
-          <div className="doc-title">{isPF ? "FACTURE PRO FORMA" : "FACTURE DÉFINITIVE"}</div>
-          <div className="badge">N° {esc(docNum)}</div>
+          <div className="doc-title">{title}</div>
+          <div className="badge">N° {docNum}</div>
           <div className="dates">
             <div className="dr"><span className="dlbl">Date d&apos;émission : </span>{fmtDate(doc.date)}</div>
             {isPF && doc.validity && <div className="dr"><span className="dlbl">Date de validité : </span>{fmtDate(doc.validity)}</div>}
-            {doc.ref && <div className="dr"><span className="dlbl">Réf. commande : </span>{esc(doc.ref)}</div>}
+            {doc.ref && <div className="dr"><span className="dlbl">Réf. commande : </span>{doc.ref}</div>}
           </div>
         </div>
       </div>
@@ -928,17 +963,17 @@ function DocumentPrintTemplate({
       {/* IDs */}
       <div className="ids">
         <div className="ids-l">
-          {company.rccm && <div className="idr"><span className="idk">RCCM : </span>{esc(company.rccm)}</div>}
-          {company.ninea && <div className="idr"><span className="idk">NINEA : </span>{esc(company.ninea)}</div>}
-          {company.ifu && <div className="idr"><span className="idk">IFU : </span>{esc(company.ifu)}</div>}
+          {company.rccm && <div className="idr"><span className="idk">RCCM : </span>{company.rccm}</div>}
+          {company.ninea && <div className="idr"><span className="idk">NINEA : </span>{company.ninea}</div>}
+          {company.ifu && <div className="idr"><span className="idk">IFU : </span>{company.ifu}</div>}
         </div>
         <div className="ids-c">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/images/cachet.jpeg" alt="" style={{ height: 40, opacity: 0.55 }} />
         </div>
         <div className="ids-r">
-          {company.bank && <div className="idr"><span className="idk">Banque : </span>{esc(company.bank)}</div>}
-          {company.iban && <div className="idr"><span className="idk">IBAN : </span>{esc(company.iban)}</div>}
+          {company.bank && <div className="idr"><span className="idk">Banque : </span>{company.bank}</div>}
+          {company.iban && <div className="idr"><span className="idk">IBAN : </span>{company.iban}</div>}
         </div>
       </div>
 
@@ -947,15 +982,22 @@ function DocumentPrintTemplate({
         <div className="box">
           <div className="box-h">CLIENT</div>
           <div className="box-b">
-            {doc.clientName && <div className="cl-name">{esc(doc.clientName)}</div>}
-            {doc.clientAddr && <>{esc(doc.clientAddr)}<br /></>}
-            {doc.clientPhone && <>{esc(doc.clientPhone)}<br /></>}
-            {doc.clientEmail && esc(doc.clientEmail)}
+            {doc.clientName && <div className="cl-name">{doc.clientName}</div>}
+            {doc.clientAddr && <>{doc.clientAddr}<br /></>}
+            {doc.clientPhone && <>{doc.clientPhone}<br /></>}
+            {doc.clientEmail && doc.clientEmail}
           </div>
         </div>
       </div>
+        </>
+      ) : (
+        <div className="page-suite">
+          <span className="suite-t">{title} — suite</span>
+          <span className="suite-n">N° {docNum} · page {pageIndex + 1}/{pages.length}</span>
+        </div>
+      )}
 
-      {/* Table */}
+      {/* Table — header repeats on every sheet, numbering stays continuous */}
       <table className="ptbl">
         <thead>
           <tr>
@@ -967,21 +1009,23 @@ function DocumentPrintTemplate({
           </tr>
         </thead>
         <tbody>
-          {calc.items.map((item, i) => (
+          {rows.map((item, i) => (
             <tr key={i}>
-              <td className="tn">{i + 1}</td>
-              <td>{esc(doc.products[i]?.designation || "")}</td>
+              <td className="tn">{(pageStarts[pageIndex] ?? 0) + i + 1}</td>
+              <td>{item.designation}</td>
               <td className="tq">{item.quantity}</td>
               <td className="tp">{fmtNum(item.unitPrice)} F</td>
               <td className="tt">{fmtNum(item._total)} F</td>
             </tr>
           ))}
-          {Array.from({ length: Math.max(0, 7 - calc.items.length) }).map((_, i) => (
+          {isLast && Array.from({ length: Math.max(0, 7 - rows.length) }).map((_, i) => (
             <tr key={`empty-${i}`} className="empty-r"><td>&nbsp;</td><td /><td /><td /><td /></tr>
           ))}
         </tbody>
       </table>
 
+      {isLast && (
+        <>
       {/* Totals */}
       <div className="totals-wrap">
         <div className="totals">
@@ -1006,7 +1050,7 @@ function DocumentPrintTemplate({
           <img src="/images/cachet.jpeg" alt="Cachet" className="stamp-img" />
         </div>
         <div className="sig-txt">
-          <div className="sig-t">Pour {esc(company.name)}</div>
+          <div className="sig-t">Pour {company.name}</div>
           <div className="sig-s">La Direction</div>
           <div className="sig-line" />
         </div>
@@ -1017,15 +1061,20 @@ function DocumentPrintTemplate({
         <div className="ftr-hdr">COORDONNÉES BANCAIRES</div>
         <div className="ftr-body">
           <div className="bk-col">
-            {company.bank && <div className="bk-r"><span className="bk-k">Banque :</span><span>{esc(company.bank)}</span></div>}
-            {company.bkName && <div className="bk-r"><span className="bk-k">Titulaire :</span><span>{esc(company.bkName)}</span></div>}
-            {company.iban && <div className="bk-r"><span className="bk-k">IBAN :</span><span>{esc(company.iban)}</span></div>}
-            {company.swift && <div className="bk-r"><span className="bk-k">SWIFT :</span><span>{esc(company.swift)}</span></div>}
-            {company.compte && <div className="bk-r"><span className="bk-k">N° Compte :</span><span>{esc(company.compte)}</span></div>}
+            {company.bank && <div className="bk-r"><span className="bk-k">Banque :</span><span>{company.bank}</span></div>}
+            {company.bkName && <div className="bk-r"><span className="bk-k">Titulaire :</span><span>{company.bkName}</span></div>}
+            {company.iban && <div className="bk-r"><span className="bk-k">IBAN :</span><span>{company.iban}</span></div>}
+            {company.swift && <div className="bk-r"><span className="bk-k">SWIFT :</span><span>{company.swift}</span></div>}
+            {company.compte && <div className="bk-r"><span className="bk-k">N° Compte :</span><span>{company.compte}</span></div>}
           </div>
         </div>
       </div>
       <div className="bbar"><em>Merci pour votre confiance !</em></div>
+        </>
+      )}
     </div>
+        );
+      })}
+    </>
   );
 }

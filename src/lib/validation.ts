@@ -33,6 +33,12 @@ const urlOrNull = z
     message: "URL invalide",
   });
 
+// Date string that must parse to a real date (rejects "" / "not-a-date" with 400
+// instead of letting Prisma blow up with an Invalid Date → 500).
+const dateStr = z.string().refine((v) => !Number.isNaN(Date.parse(v)), {
+  message: "Date invalide",
+});
+
 export const companySettingsSchema = z.object({
   name: z.string().min(1).max(200).optional(),
   slogan: z.string().max(200).optional(),
@@ -86,14 +92,14 @@ export const customerSchema = z.object({
 const documentItemSchema = z.object({
   id: z.string().optional(),
   designation: z.string().min(1).max(500),
-  quantity: z.number().min(0).max(999999),
+  quantity: z.number().positive().max(999999),
   unitPrice: z.number().min(0).max(999999999),
 });
 
 const deliveryItemSchema = z.object({
   id: z.string().optional(),
   designation: z.string().min(1).max(500),
-  quantity: z.number().min(0).max(999999),
+  quantity: z.number().positive().max(999999),
   observation: z.string().max(500).optional().default(""),
   sortOrder: z.number().int().min(0).optional().default(0),
 });
@@ -104,8 +110,8 @@ const deliveryItemSchema = z.object({
 
 export const documentCreateSchema = z.object({
   type: z.enum(["PROFORMA", "DEFINITIVE"]),
-  date: z.string().optional(),
-  validity: z.string().nullable().optional(),
+  date: dateStr.optional(),
+  validity: dateStr.nullable().optional(),
   ref: z.string().max(100).nullable().optional(),
   saleMode: z.enum(["DIRECTE", "LIVRAISON"]).optional(),
   tvaOn: z.boolean().optional(),
@@ -119,8 +125,8 @@ export const documentCreateSchema = z.object({
 });
 
 export const documentUpdateSchema = z.object({
-  date: z.string().optional(),
-  validity: z.string().nullable().optional(),
+  date: dateStr.optional(),
+  validity: dateStr.nullable().optional(),
   ref: z.string().max(100).nullable().optional(),
   saleMode: z.enum(["DIRECTE", "LIVRAISON"]).optional(),
   status: z.enum(["DRAFT", "EMISE", "FINALIZED", "CONVERTED", "CANCELLED"]).optional(),
@@ -139,7 +145,7 @@ export const documentUpdateSchema = z.object({
 // ═══════════════════════════════════════════════════════════════
 
 export const deliveryCreateSchema = z.object({
-  date: z.string().optional(),
+  date: dateStr.optional(),
   observations: z.string().max(2000).optional(),
   driverName: z.string().max(200).optional(),
   driverPhone: z.string().max(30).optional(),
@@ -154,7 +160,7 @@ export const deliveryCreateSchema = z.object({
 });
 
 export const deliveryUpdateSchema = z.object({
-  date: z.string().optional(),
+  date: dateStr.optional(),
   observations: z.string().max(2000).optional(),
   driverName: z.string().max(200).optional(),
   driverPhone: z.string().max(30).optional(),

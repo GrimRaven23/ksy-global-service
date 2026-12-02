@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useDebounce } from "@/lib/hooks";
-import { fmtDate, todayStr, esc, curYear, padN } from "@/lib/utils";
+import { fmtDate, todayStr, curYear, padN, chunkRows } from "@/lib/utils";
 import AppShell from "@/components/AppShell";
 import { SectionTitle, Field, Button, StatusBadge } from "@/components/ui";
 import { useToast } from "@/components/Toast";
@@ -54,6 +54,12 @@ function blankBL(): BLData {
     observations: "",
   };
 }
+
+// Print pagination for the BL: page 1 carries the copy banner + full header,
+// continuation pages carry a compact suite header. Sizing is conservative so
+// content always fits a 210×297mm sheet.
+const FIRST_PAGE_ROWS = 10;
+const CONT_PAGE_ROWS = 14;
 
 export default function BLEditor() {
   const router = useRouter();
@@ -157,7 +163,7 @@ export default function BLEditor() {
     customerPhone: data.clientPhone || undefined,
     customerEmail: data.clientEmail || undefined,
     items: data.products
-      .filter((p) => p.designation.trim() && p.quantity)
+      .filter((p) => p.designation.trim() && parseFloat(p.quantity) > 0)
       .map((p, i) => ({
         designation: p.designation,
         quantity: parseFloat(p.quantity) || 0,
@@ -168,36 +174,42 @@ export default function BLEditor() {
 
   const handleSave = async () => {
     setIsSaving(true);
-    const payload = buildPayload(doc);
+    try {
+      const payload = buildPayload(doc);
 
-    if (doc.id) {
-      const res = await csrfFetch(`/api/delivery?id=${doc.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) {
-        isDirty.current = false;
-        toast.success("Bon de livraison sauvegardé !");
+      if (doc.id) {
+        const res = await csrfFetch(`/api/delivery?id=${doc.id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          isDirty.current = false;
+          toast.success("Bon de livraison sauvegardé !");
+        } else {
+          const err = await res.json().catch(() => ({ error: null }));
+          toast.error(err.error || "Erreur lors de la sauvegarde.");
+        }
       } else {
-        toast.error("Erreur lors de la sauvegarde.");
+        const res = await csrfFetch("/api/delivery", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (data.id) {
+          setDoc((prev) => ({ ...prev, id: data.id, num: data.num }));
+          isDirty.current = false;
+          toast.success(`Bon de livraison créé : ${data.num}`);
+        } else {
+          toast.error(data.error || "Erreur lors de la création.");
+        }
       }
-    } else {
-      const res = await csrfFetch("/api/delivery", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (data.id) {
-        setDoc((prev) => ({ ...prev, id: data.id, num: data.num }));
-        isDirty.current = false;
-        toast.success(`Bon de livraison créé : ${data.num}`);
-      } else {
-        toast.error("Erreur lors de la création.");
-      }
+    } catch {
+      toast.error("Erreur réseau lors de la sauvegarde.");
+    } finally {
+      setIsSaving(false);
     }
-    setIsSaving(false);
   };
 
   const autoSave = useDebounce(async (documentData: BLData) => {
@@ -329,15 +341,37 @@ export default function BLEditor() {
 
   if (!company) return <AppShell hideNav><div className="p-10 text-center text-txt2">Chargement...</div></AppShell>;
 
-  const renderCopy = (copyLabel: string) => (
-    <div className="doc-page text-[9pt]" style={{ transformOrigin: "top left", transform: "scale(0.55)" }}>
-      <div className="copy-banner">{copyLabel}</div>
+  // One .doc-page per physical A4 sheet (same model as the invoice editor):
+  // page 1 carries the copy banner + full header, continuation pages carry a
+  // compact suite header, and only the last page carries observations,
+  // signatures and the footer. Few items → a single page.
+  const renderCopy = (copyLabel: string) => {
+    const items = doc.products
+      .filter((p) => p.designation.trim() && parseFloat(p.quantity) > 0)
+      .map((p) => ({
+        designation: p.designation,
+        quantity: parseFloat(p.quantity) || 0,
+        observation: p.observation,
+      }));
+    const pages = chunkRows(items, FIRST_PAGE_ROWS, CONT_PAGE_ROWS);
+    const pageStarts = pages.map((_, idx) => pages.slice(0, idx).reduce((sum, p) => sum + p.length, 0));
+
+    return (
+      <>
+        {pages.map((rows, pageIndex) => {
+          const isFirst = pageIndex === 0;
+          const isLast = pageIndex === pages.length - 1;
+          return (
+    <div className="doc-page text-[9pt]" key={`page-${pageIndex}`}>
+      {isFirst && <div className="copy-banner">{copyLabel}</div>}
       <div className="corner-tl" />
       <div className="corner-tr" />
       <div className="corner-bl" />
       <div className="corner-br" />
       <div className="topbar" />
 
+      {isFirst ? (
+        <>
       <div className="hdr">
         <div className="hdr-l">
           <div className="brand">
@@ -345,11 +379,11 @@ export default function BLEditor() {
             <img src="/images/logo.jpeg" alt="KSY" className="logo-img" />
           </div>
           <div className="contact">
-            {company.name && <strong>{esc(company.name)}</strong>}
-            {company.slogan && <><br /><em>{esc(company.slogan)}</em></>}
-            {company.activite && <><br />{esc(company.activite)}</>}
-            {company.city && <><br />{esc(company.city)}</>}
-            {company.phone && <><br />Tél. {esc(company.phone)}</>}
+            {company.name && <strong>{company.name}</strong>}
+            {company.slogan && <><br /><em>{company.slogan}</em></>}
+            {company.activite && <><br />{company.activite}</>}
+            {company.city && <><br />{company.city}</>}
+            {company.phone && <><br />Tél. {company.phone}</>}
           </div>
         </div>
         <div className="hdr-r">
@@ -357,23 +391,23 @@ export default function BLEditor() {
           <div className="badge">N° {docNum}</div>
           <div className="dates">
             <div className="dr"><span className="dlbl">Date de livraison : </span>{fmtDate(doc.date)}</div>
-            {doc.ref && <div className="dr"><span className="dlbl">Réf. facture : </span>{esc(doc.ref)}</div>}
+            {doc.ref && <div className="dr"><span className="dlbl">Réf. facture : </span>{doc.ref}</div>}
           </div>
         </div>
       </div>
 
       <div className="ids">
         <div className="ids-l">
-          <div className="idr"><span className="idk">RCCM : </span>{esc(company.rccm)}</div>
-          <div className="idr"><span className="idk">NINEA : </span>{esc(company.ninea)}</div>
+          {company.rccm && <div className="idr"><span className="idk">RCCM : </span>{company.rccm}</div>}
+          {company.ninea && <div className="idr"><span className="idk">NINEA : </span>{company.ninea}</div>}
         </div>
         <div className="ids-c">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/images/cachet.jpeg" alt="" style={{ height: 40, opacity: 0.55 }} />
         </div>
         <div className="ids-r">
-          <div className="idr"><span className="idk">Banque : </span>{esc(company.bank)}</div>
-          <div className="idr"><span className="idk">IBAN : </span>{esc(company.iban)}</div>
+          {company.bank && <div className="idr"><span className="idk">Banque : </span>{company.bank}</div>}
+          {company.iban && <div className="idr"><span className="idk">IBAN : </span>{company.iban}</div>}
         </div>
       </div>
 
@@ -381,19 +415,26 @@ export default function BLEditor() {
         <div className="box bl-box">
           <div className="box-h">CLIENT / DESTINATAIRE</div>
           <div className="box-b">
-            {doc.clientName && <div className="cl-name">{esc(doc.clientName)}</div>}
-            {doc.clientAddr && <>{esc(doc.clientAddr)}<br /></>}
-            {doc.clientPhone && esc(doc.clientPhone)}
+            {doc.clientName && <div className="cl-name">{doc.clientName}</div>}
+            {doc.clientAddr && <>{doc.clientAddr}<br /></>}
+            {doc.clientPhone}
           </div>
         </div>
         <div className="box bl-box">
           <div className="box-h">LIVREUR</div>
           <div className="box-b">
-            {doc.driver && <div className="cl-name">{esc(doc.driver)}</div>}
-            {doc.driverPhone && esc(doc.driverPhone)}
+            {doc.driver && <div className="cl-name">{doc.driver}</div>}
+            {doc.driverPhone}
           </div>
         </div>
       </div>
+        </>
+      ) : (
+        <div className="page-suite">
+          <span className="suite-t">Bon de livraison — suite</span>
+          <span className="suite-n">N° {docNum} · page {pageIndex + 1}/{pages.length}</span>
+        </div>
+      )}
 
       <table className="ptbl">
         <thead>
@@ -405,26 +446,25 @@ export default function BLEditor() {
           </tr>
         </thead>
         <tbody>
-          {doc.products.map((p, i) => {
-            const q = parseFloat(p.quantity) || 0;
-            return (
-              <tr key={i}>
-                <td className="tn">{i + 1}</td>
-                <td>{esc(p.designation)}</td>
-                <td className="tq">{q}</td>
-                <td>{esc(p.observation)}</td>
-              </tr>
-            );
-          })}
-          {Array.from({ length: Math.max(0, 7 - doc.products.length) }).map((_, i) => (
+          {rows.map((item, i) => (
+            <tr key={i}>
+              <td className="tn">{(pageStarts[pageIndex] ?? 0) + i + 1}</td>
+              <td>{item.designation}</td>
+              <td className="tq">{item.quantity}</td>
+              <td>{item.observation}</td>
+            </tr>
+          ))}
+          {isLast && Array.from({ length: Math.max(0, 7 - rows.length) }).map((_, i) => (
             <tr key={`empty-${i}`} className="empty-r"><td>&nbsp;</td><td /><td /><td /></tr>
           ))}
         </tbody>
       </table>
 
+      {isLast && (
+        <>
       <div className="bl-obs-box">
         <div className="bl-obs-hdr">OBSERVATIONS / RÉSERVES DU CLIENT</div>
-        <div className="bl-obs-body">{esc(doc.observations || "")}</div>
+        <div className="bl-obs-body">{doc.observations || ""}</div>
       </div>
 
       <div className="bl-sigs">
@@ -445,17 +485,23 @@ export default function BLEditor() {
         <div className="ftr-hdr">COORDONNÉES BANCAIRES</div>
         <div className="ftr-body">
           <div className="bk-col">
-            <div className="bk-r"><span className="bk-k">Banque :</span><span>{esc(company.bank)}</span></div>
-            <div className="bk-r"><span className="bk-k">Titulaire :</span><span>{esc(company.bkName)}</span></div>
-            <div className="bk-r"><span className="bk-k">IBAN :</span><span>{esc(company.iban)}</span></div>
-            <div className="bk-r"><span className="bk-k">SWIFT :</span><span>{esc(company.swift)}</span></div>
-            <div className="bk-r"><span className="bk-k">N° Compte :</span><span>{esc(company.compte)}</span></div>
+            {company.bank && <div className="bk-r"><span className="bk-k">Banque :</span><span>{company.bank}</span></div>}
+            {company.bkName && <div className="bk-r"><span className="bk-k">Titulaire :</span><span>{company.bkName}</span></div>}
+            {company.iban && <div className="bk-r"><span className="bk-k">IBAN :</span><span>{company.iban}</span></div>}
+            {company.swift && <div className="bk-r"><span className="bk-k">SWIFT :</span><span>{company.swift}</span></div>}
+            {company.compte && <div className="bk-r"><span className="bk-k">N° Compte :</span><span>{company.compte}</span></div>}
           </div>
         </div>
       </div>
       <div className="bbar"><em>Merci pour votre confiance !</em></div>
+        </>
+      )}
     </div>
-  );
+          );
+        })}
+      </>
+    );
+  };
 
   return (
     <AppShell hideNav>
@@ -608,25 +654,21 @@ export default function BLEditor() {
           {/* Preview panel */}
           <div className="lg:sticky lg:top-[70px]">
             <div className="text-[10px] font-semibold text-txt2 uppercase tracking-wide mb-1.5">Aperçu du document</div>
-            <div className="bg-white dark:bg-surface border border-bdr rounded shadow-md overflow-hidden">
-              {renderCopy("EXEMPLAIRE 1 — CLIENT / DESTINATAIRE")}
+            <div className="bg-white dark:bg-surface border border-bdr rounded shadow-md overflow-x-auto w-fit max-w-full">
+              <div className="preview-pages">
+                {renderCopy("EXEMPLAIRE 1 — CLIENT / DESTINATAIRE")}
+              </div>
             </div>
           </div>
         </div>
       </main>
 
-      {/* Hidden print area — renders actual copies */}
+      {/* Hidden print area — renders the actual copies. Every .doc-page except
+          the very last forces a page break, which also separates copy 1 from
+          copy 2 (pages are direct children of this container). */}
       <div ref={printRef} className={`print-doc${printCopies > 0 ? ' print-active' : ''}`}>
-        {printCopies >= 1 && (
-          <div>
-            {renderCopy("EXEMPLAIRE 1 — CLIENT / DESTINATAIRE")}
-          </div>
-        )}
-        {printCopies >= 2 && (
-          <div>
-            {renderCopy("EXEMPLAIRE 2 — KSY GLOBAL SERVICES")}
-          </div>
-        )}
+        {printCopies >= 1 && renderCopy("EXEMPLAIRE 1 — CLIENT / DESTINATAIRE")}
+        {printCopies >= 2 && renderCopy("EXEMPLAIRE 2 — KSY GLOBAL SERVICES")}
       </div>
     </AppShell>
   );

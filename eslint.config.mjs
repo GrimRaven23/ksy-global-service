@@ -1,21 +1,32 @@
-import { dirname } from "path";
-import { fileURLToPath } from "url";
-import { FlatCompat } from "@eslint/eslintrc";
+import nextVitals from "eslint-config-next/core-web-vitals";
+import nextTs from "eslint-config-next/typescript";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-const compat = new FlatCompat({
-  baseDirectory: __dirname,
-});
+const asArray = (value) => (Array.isArray(value) ? value : [value]);
 
 const eslintConfig = [
   {
-    ignores: [".next/**", "node_modules/**", "terraform/**", "scripts/**", "public/**", "next-env.d.ts"],
+    ignores: [
+      ".next/**",
+      "node_modules/**",
+      "terraform/**",
+      "scripts/**",
+      "public/**",
+      "next-env.d.ts",
+      "coverage/**",
+      "playwright-report/**",
+      "test-results/**",
+      "dist/**",
+    ],
   },
-  ...compat.extends("next/core-web-vitals.js", "next/typescript.js"),
+  ...asArray(nextVitals),
+  ...asArray(nextTs),
   {
     rules: {
+      // New React-Compiler-era rule from eslint-plugin-react-hooks v7. The app's
+      // fetch-on-mount patterns (setLoading(true) at the start of a load effect,
+      // theme/online-status init) are legitimate; demote to warn so lint stays a
+      // hard CI gate while still surfacing refactor candidates.
+      "react-hooks/set-state-in-effect": "warn",
       "@typescript-eslint/no-unused-vars": [
         "warn",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
@@ -27,7 +38,7 @@ const eslintConfig = [
       "no-alert": "warn",
       "prefer-const": "error",
       "no-var": "error",
-      "eqeqeq": ["error", "always"],
+      eqeqeq: ["error", "always"],
       "no-eval": "error",
       "no-implied-eval": "error",
       "no-new-func": "error",
@@ -37,7 +48,7 @@ const eslintConfig = [
       "no-unused-expressions": "off",
       "@typescript-eslint/no-unused-expressions": "off",
       "no-useless-return": "error",
-      "curly": ["error", "multi-line"],
+      curly: ["error", "multi-line"],
     },
   },
 ];

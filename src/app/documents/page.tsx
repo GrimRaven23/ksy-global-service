@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { FileText, Trash2, Copy } from "lucide-react";
 import AppShell from "@/components/AppShell";
@@ -34,64 +34,106 @@ export default function DocumentsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadRef, setLoadRef] = useState<string | undefined>(undefined);
+  const PAGE_SIZE = 100;
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"ALL" | "PROFORMA" | "DEFINITIVE" | "BL">("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "DRAFT" | "EMISE" | "FINALIZED" | "CONVERTED" | "CANCELLED">("ALL");
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const pagesRef = useRef({ PROFORMA: 1, DEFINITIVE: 1, BL: 1 });
+
+  // Both list APIs paginate (server max 100/page): fetch the first page of
+  // each type, then "load more" appends the next pages. Previously only the
+  // default 20 documents per type were ever fetched, so older documents were
+  // invisible.
+  const fetchList = async (type: "PROFORMA" | "DEFINITIVE" | "BL", page: number) => {
+    const url =
+      type === "BL"
+        ? `/api/delivery?page=${page}&pageSize=${PAGE_SIZE}`
+        : `/api/documents?type=${type}&page=${page}&pageSize=${PAGE_SIZE}`;
+    const r = await csrfFetch(url);
+    const body = await r.json().catch(() => null);
+    return { ok: r.ok, body, type };
+  };
+
+  const mapDoc = (d: Record<string, unknown>, type: "PROFORMA" | "DEFINITIVE" | "BL"): Doc => ({
+    id: String(d.id),
+    num: String(d.num),
+    type,
+    date: String(d.date ?? ""),
+    total: type === "BL" ? 0 : Number(d.total ?? 0),
+    status: String(d.status ?? "DRAFT"),
+    createdAt: String(d.createdAt ?? ""),
+    customerName: String(d.customerName || ""),
+    deliveryNotes: Array.isArray(d.deliveryNotes) ? (d.deliveryNotes as { id: string; num: string }[]) : [],
+    saleMode: String(d.saleMode || "DIRECTE"),
+    convertedFrom: (d.convertedFrom as Doc["convertedFrom"]) || null,
+    conversions: Array.isArray(d.conversions) ? (d.conversions as Doc["conversions"]) : [],
+  });
+
+  const sortByCreatedAt = (list: Doc[]) =>
+    [...list].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
   const load = () => {
     setLoading(true);
     setLoadError(null);
     setLoadRef(undefined);
+    pagesRef.current = { PROFORMA: 1, DEFINITIVE: 1, BL: 1 };
     Promise.all([
       csrfFetch("/api/auth/me").then((r) => r.json()),
-      csrfFetch("/api/documents?type=PROFORMA").then((r) => r.json().then((b) => ({ ok: r.ok, body: b }))),
-      csrfFetch("/api/documents?type=DEFINITIVE").then((r) => r.json().then((b) => ({ ok: r.ok, body: b }))),
-      csrfFetch("/api/delivery").then((r) => r.json().then((b) => ({ ok: r.ok, body: b }))),
+      fetchList("PROFORMA", 1),
+      fetchList("DEFINITIVE", 1),
+      fetchList("BL", 1),
     ])
       .then(([me, pf, df, bl]) => {
         if (!me.user) { router.push("/login"); return; }
-        const failed = [pf, df, bl].find((x) => !x.ok);
+        const results = [pf, df, bl];
+        const failed = results.find((x) => !x.ok);
         if (failed) {
           setLoadError(failed.body?.error || "Le serveur n'a pas pu fournir la liste des documents.");
           setLoadRef(failed.body?.reference);
           setLoading(false);
           return;
         }
-        const pfArr = pf.body?.items || (Array.isArray(pf.body) ? pf.body : []);
-        const dfArr = df.body?.items || (Array.isArray(df.body) ? df.body : []);
-        const blArr = bl.body?.items || (Array.isArray(bl.body) ? bl.body : []);
-        const pfDocs = pfArr.map((d: Record<string, unknown>) => ({
-          id: String(d.id), num: String(d.num), type: "PROFORMA", date: String(d.date),
-          total: Number(d.total), status: String(d.status), createdAt: String(d.createdAt),
-          customerName: String(d.customerName || ""),
-          deliveryNotes: Array.isArray(d.deliveryNotes) ? d.deliveryNotes as { id: string; num: string }[] : [],
-          saleMode: String(d.saleMode || "DIRECTE"),
-          convertedFrom: d.convertedFrom || null,
-          conversions: Array.isArray(d.conversions) ? d.conversions as { id: string; num: string; type: string }[] : [],
-        }));
-        const dfDocs = dfArr.map((d: Record<string, unknown>) => ({
-          id: String(d.id), num: String(d.num), type: "DEFINITIVE", date: String(d.date),
-          total: Number(d.total), status: String(d.status), createdAt: String(d.createdAt),
-          customerName: String(d.customerName || ""),
-          deliveryNotes: Array.isArray(d.deliveryNotes) ? d.deliveryNotes as { id: string; num: string }[] : [],
-          saleMode: String(d.saleMode || "DIRECTE"),
-          convertedFrom: d.convertedFrom || null,
-          conversions: Array.isArray(d.conversions) ? d.conversions as { id: string; num: string; type: string }[] : [],
-        }));
-        const blDocs = blArr.map((d: Record<string, unknown>) => ({
-          id: String(d.id), num: String(d.num), type: "BL", date: String(d.date),
-          total: 0, status: String(d.status), createdAt: String(d.createdAt),
-          customerName: String(d.customerName || ""),
-        }));
-        const all = [...pfDocs, ...dfDocs, ...blDocs]
-          .sort((a: Doc, b: Doc) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-        setDocs(all);
+        const all = results.flatMap((r) => {
+          const items: Record<string, unknown>[] = r.body?.items || (Array.isArray(r.body) ? r.body : []);
+          return items.map((d) => mapDoc(d, r.type));
+        });
+        setDocs(sortByCreatedAt(all));
+        setHasMore(results.some((r) => Number(r.body?.total || 0) > Number(r.body?.items?.length || 0)));
         setLoading(false);
       })
       .catch(() => {
         setLoadError("Impossible de joindre le serveur. Vérifiez votre connexion puis réessayez.");
         setLoading(false);
       });
+  };
+
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const types = ["PROFORMA", "DEFINITIVE", "BL"] as const;
+      const results = await Promise.all(types.map((t) => fetchList(t, pagesRef.current[t] + 1)));
+      const failed = results.find((r) => !r.ok);
+      if (failed) {
+        toast.error(failed.body?.error || "Le serveur n'a pas pu fournir la suite de la liste.");
+        return;
+      }
+      const added = results.flatMap((r) => {
+        const items: Record<string, unknown>[] = r.body?.items || [];
+        return items.map((d) => mapDoc(d, r.type));
+      });
+      if (added.length > 0) {
+        setDocs((prev) => sortByCreatedAt([...prev, ...added]));
+      }
+      const totals = results.map((r) => Number(r.body?.total || 0));
+      types.forEach((t) => { pagesRef.current[t] += 1; });
+      setHasMore(totals.some((total, i) => total > pagesRef.current[types[i]!] * PAGE_SIZE));
+    } catch {
+      toast.error("Impossible de charger la suite de la liste.");
+    } finally {
+      setLoadingMore(false);
+    }
   };
 
   useEffect(load, [router]);
@@ -116,12 +158,20 @@ export default function DocumentsPage() {
   const handleDelete = async (doc: Doc) => {
     const locked = doc.status !== "DRAFT" && doc.status !== "CANCELLED";
     const linked = doc.type === "DEFINITIVE" && doc.deliveryNotes && doc.deliveryNotes.length > 0;
+
+    // Only drafts and cancelled documents are deletable (server enforces the
+    // same rule): don't offer a confirm dialog that would end in a 403.
+    if (locked) {
+      toast.warning(
+        `« ${doc.num} » (${statusLabel(doc.status)}) ne peut pas être supprimé. Seuls les brouillons et les documents annulés peuvent l'être : annulez d'abord le document, puis réessayez.`
+      );
+      return;
+    }
+
     const ok = await confirm(
-      locked
-        ? `« ${doc.num} » n'est pas un brouillon (${doc.status}). En tant que propriétaire, vous pouvez forcer la suppression, mais l'historique d'audit est la seule trace conservée. Continuer ?`
-        : linked
-          ? `« ${doc.num} » est lié au bon de livraison ${doc.deliveryNotes![0]!.num}. Supprimez d'abord le bon de livraison, puis cette facture. Voulez-vous vraiment continuer ?`
-          : `Supprimer « ${doc.num} » ? Cette action est irréversible.`
+      linked
+        ? `« ${doc.num} » est lié au bon de livraison ${doc.deliveryNotes![0]!.num}. Supprimez d'abord le bon de livraison, puis cette facture. Voulez-vous vraiment continuer ?`
+        : `Supprimer « ${doc.num} » ? Cette action est irréversible.`
     );
     if (!ok) return;
     const endpoint = doc.type === "BL" ? "/api/delivery" : "/api/documents";
@@ -153,7 +203,7 @@ export default function DocumentsPage() {
       toast.success("Bon de livraison créé");
       router.push(`/bl?id=${bl.id}`);
     } else {
-      const err = await res.json();
+      const err = await res.json().catch(() => ({ error: "Erreur lors de la création du BL" }));
       toast.error(err.error || "Erreur lors de la création du BL");
     }
   };
@@ -351,6 +401,18 @@ export default function DocumentsPage() {
                     </div>
                   ))}
                 </div>
+
+                {hasMore && (
+                  <div className="flex justify-center pt-3 border-t border-bdr/50">
+                    <button
+                      onClick={loadMore}
+                      disabled={loadingMore}
+                      className="bg-white dark:bg-surface text-navy dark:text-white border border-navy px-4 py-2 rounded-md text-xs font-semibold cursor-pointer hover:bg-navy/5 disabled:opacity-50"
+                    >
+                      {loadingMore ? "Chargement..." : "Charger plus de documents"}
+                    </button>
+                  </div>
+                )}
               </>
             )}
           </Card>

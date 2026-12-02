@@ -5,15 +5,35 @@ on:
     branches: [main]
     paths:
       - "terraform/**"
+  push:
+    branches: [main]
+    paths:
+      - "terraform/**"
+  workflow_dispatch:
 
 defaults:
   run:
     working-directory: terraform
 
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   plan:
     name: Terraform Plan
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TF_VAR_vercel_api_token: ${{ secrets.VERCEL_API_TOKEN }}
+      TF_VAR_vercel_team_id: ${{ secrets.VERCEL_TEAM_ID }}
+      TF_VAR_supabase_access_token: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      TF_VAR_supabase_project_ref: ${{ secrets.SUPABASE_PROJECT_REF }}
+      TF_VAR_database_password: ${{ secrets.DATABASE_PASSWORD }}
+      TF_VAR_session_secret: ${{ secrets.SESSION_SECRET }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
@@ -22,22 +42,29 @@ jobs:
           terraform_version: "1.8"
           terraform_wrapper: false
 
+      # fmt / init / validate are always enforced — they need no secrets.
       - name: Terraform fmt
-        run: terraform fmt -check
+        run: terraform fmt -check -recursive
 
       - name: Terraform init
-        run: terraform init
+        run: terraform init -backend=false
 
       - name: Terraform validate
         run: terraform validate
 
+      # `plan` needs real credentials. Dependabot and fork PRs never receive
+      # repository secrets, and secrets may simply be unconfigured — skip the
+      # plan (with a notice) instead of failing a pipeline we cannot satisfy.
+      - name: Check plan credentials
+        id: creds
+        run: |
+          if [ -n "$TF_VAR_vercel_api_token" ] && [ -n "$TF_VAR_supabase_access_token" ]; then
+            echo "has_secrets=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_secrets=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Terraform secrets unavailable (Dependabot/fork PR or unconfigured) - skipping terraform plan"
+          fi
+
       - name: Terraform plan
-        run: terraform plan -out=tfplan
-        if: github.event_name == 'pull_request'
-        env:
-          TF_VAR_vercel_api_token: ${{ secrets.VERCEL_API_TOKEN }}
-          TF_VAR_vercel_team_id: ${{ secrets.VERCEL_TEAM_ID }}
-          TF_VAR_supabase_access_token: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          TF_VAR_supabase_project_ref: ${{ secrets.SUPABASE_PROJECT_REF }}
-          TF_VAR_database_password: ${{ secrets.DATABASE_PASSWORD }}
-          TF_VAR_session_secret: ${{ secrets.SESSION_SECRET }}
+        if: steps.creds.outputs.has_secrets == 'true' && github.event_name != 'workflow_dispatch'
+        run: terraform plan -out=tfplan -input=false

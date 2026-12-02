@@ -18,7 +18,7 @@ const auditLogSchema = z.object({
   entityType: z.string().max(50),
   entityId: z.string().max(100).optional(),
   entityNum: z.string().max(50).optional(),
-  details: z.record(z.unknown()).optional(),
+  details: z.record(z.string(), z.unknown()).optional(),
 });
 
 export async function POST(request: NextRequest) {

@@ -49,3 +49,7 @@ yarn-error.log*
 next-env.d.ts
 dev.log
 
+# scratch / tool output
+eslint-report.json
+*.bak
+

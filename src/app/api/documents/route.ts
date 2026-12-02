@@ -49,21 +49,28 @@ export async function POST(request: NextRequest) {
   try {
     const user = await requireAuth().catch(() => null);
     if (!user) return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
-    if (!hasPermission(user.role, "documents.create")) {
-      return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
-    }
 
     const body = await request.json();
     const parsed = documentCreateSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Données invalides", details: parsed.error.flatten() }, { status: 400 });
     }
+    // Single creation gate, by document type. A blanket documents.create check
+    // used to run first and made these branches unreachable — it also locked
+    // ACCOUNTANT (proforma.create without documents.create) out of pro formas.
     if (parsed.data.type === "PROFORMA") {
       if (!hasPermission(user.role, "proforma.create") && !hasPermission(user.role, "documents.create")) {
         return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
       }
     } else if (!hasPermission(user.role, "documents.create")) {
       return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+    }
+
+    if (parsed.data.customerId) {
+      const customer = await prisma.customer.findUnique({ where: { id: parsed.data.customerId }, select: { id: true } });
+      if (!customer) {
+        return NextResponse.json({ error: "Client introuvable (customerId invalide)" }, { status: 400 });
+      }
     }
 
     const doc = await createDocument({
@@ -109,6 +116,13 @@ export async function PUT(request: NextRequest) {
     const parsed = documentUpdateSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Données invalides", details: parsed.error.flatten() }, { status: 400 });
+    }
+
+    if (parsed.data.customerId) {
+      const customer = await prisma.customer.findUnique({ where: { id: parsed.data.customerId }, select: { id: true } });
+      if (!customer) {
+        return NextResponse.json({ error: "Client introuvable (customerId invalide)" }, { status: 400 });
+      }
     }
 
     const newStatusRaw = parsed.data.status;

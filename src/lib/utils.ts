@@ -148,7 +148,11 @@ export function numToWordsFCFA(n: number): string {
   return numToWords(n) + " FCFA";
 }
 
-export function calcInvoice(products: { quantity: number; unitPrice: number }[], tvaOn: boolean, tvaRate: number) {
+export function calcInvoice<T extends { quantity: number; unitPrice: number }>(
+  products: T[],
+  tvaOn: boolean,
+  tvaRate: number
+) {
   let subtotal = 0;
   const items = products.map((p) => {
     const q = Math.max(0, p.quantity || 0);
@@ -160,4 +164,19 @@ export function calcInvoice(products: { quantity: number; unitPrice: number }[],
   const rate = tvaRate || 18;
   const tva = tvaOn ? (subtotal * rate) / 100 : 0;
   return { items, subtotal, tva, rate, total: subtotal + tva };
+}
+
+/**
+ * Split rows into printable pages: the first page holds at most
+ * `firstPageSize` rows (it also carries the document header), every
+ * following page holds at most `pageSize` rows. Always returns at least
+ * one page (even for an empty list) so templates can render a footer.
+ */
+export function chunkRows<T>(rows: T[], firstPageSize: number, pageSize: number): T[][] {
+  if (rows.length <= firstPageSize) return [rows];
+  const pages: T[][] = [rows.slice(0, firstPageSize)];
+  for (let i = firstPageSize; i < rows.length; i += pageSize) {
+    pages.push(rows.slice(i, i + pageSize));
+  }
+  return pages;
 }

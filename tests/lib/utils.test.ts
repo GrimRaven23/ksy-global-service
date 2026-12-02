@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { fmtDate, fmtNum, esc, padN, curYear, numToWordsFCFA, calcInvoice } from "@/lib/utils";
+import { fmtDate, fmtNum, esc, padN, curYear, numToWordsFCFA, calcInvoice, chunkRows } from "@/lib/utils";
 
 describe("fmtDate", () => {
   it("should format a date string to dd/mm/yyyy", () => {
@@ -107,5 +107,40 @@ describe("calcInvoice", () => {
     const result = calcInvoice([], false, 18);
     expect(result.subtotal).toBe(0);
     expect(result.total).toBe(0);
+  });
+
+  it("should preserve extra item fields (designation) on items", () => {
+    const result = calcInvoice([{ designation: "Pressing", quantity: 2, unitPrice: 500 }], false, 18);
+    expect(result.items[0]?.designation).toBe("Pressing");
+    expect(result.items[0]?._total).toBe(1000);
+  });
+});
+
+describe("chunkRows", () => {
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+
+  it("should keep short lists on a single page", () => {
+    expect(chunkRows(rows(7), 10, 16)).toEqual([rows(7)]);
+    expect(chunkRows(rows(10), 10, 16)).toEqual([rows(10)]);
+  });
+
+  it("should return exactly one (empty) page for an empty list", () => {
+    expect(chunkRows([], 10, 16)).toEqual([[]]);
+  });
+
+  it("should split longer lists across pages without losing rows", () => {
+    const pages = chunkRows(rows(40), 10, 16);
+    expect(pages.length).toBe(3);
+    expect(pages[0]?.length).toBe(10);
+    expect(pages[1]?.length).toBe(16);
+    expect(pages[2]?.length).toBe(14);
+    expect(pages.flat()).toEqual(rows(40));
+  });
+
+  it("should cap every continuation page at the page size", () => {
+    const pages = chunkRows(rows(100), 10, 16);
+    expect(pages[0]?.length).toBe(10);
+    expect(pages.slice(1).every((p) => p.length <= 16)).toBe(true);
+    expect(pages.flat().length).toBe(100);
   });
 });

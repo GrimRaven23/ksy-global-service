@@ -82,16 +82,16 @@ provider "supabase" {
 module "vercel" {
   source = "./modules/vercel"
 
-  team_id       = var.vercel_team_id
-  environment   = var.environment
-  database_url  = "postgresql://postgres.${var.supabase_project_ref}:${var.database_password}@aws-0-eu-central-1.pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=1&pool_timeout=30"
+  team_id        = var.vercel_team_id
+  environment    = var.environment
+  database_url   = "postgresql://postgres.${var.supabase_project_ref}:${var.database_password}@aws-0-eu-central-1.pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=1&pool_timeout=30"
   session_secret = var.session_secret
-  domain_name   = var.domain_name
+  domain_name    = var.domain_name
 }
 
 module "supabase" {
   source = "./modules/supabase"
 
-  project_ref      = var.supabase_project_ref
+  project_ref       = var.supabase_project_ref
   database_password = var.database_password
 }

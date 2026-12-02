@@ -125,6 +125,12 @@ button.badge-pill, button.filter-pill, a.badge-pill {
 /* Print templates — hidden on screen */
 .print-doc { display: none; }
 
+/* On-screen preview of the print template. `zoom` scales layout (not just
+   paint) so the preview card hugs the page instead of leaving dead space,
+   and multi-page previews size themselves automatically. */
+.preview-pages { zoom: 0.55; }
+.preview-pages .doc-page + .doc-page { margin-top: 12px; }
+
 /* A4 document page */
 .doc-page {
   width: 794px;
@@ -136,6 +142,21 @@ button.badge-pill, button.filter-pill, a.badge-pill {
   line-height: 1.35;
   color: var(--color-txt);
 }
+
+/* Continuation-page header for multi-page documents */
+.page-suite {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 53px 11px;
+  padding-bottom: 7px;
+  border-bottom: 1.5px solid var(--color-navy);
+  position: relative;
+  z-index: 1;
+}
+.suite-t { font-size: 13px; font-weight: 900; color: var(--color-navy); letter-spacing: .5px; text-transform: uppercase; }
+.suite-n { font-size: 9.5px; font-weight: 700; color: var(--color-txt2); white-space: nowrap; }
 
 /* Corner decorations */
 .corner-tl, .corner-tr, .corner-bl, .corner-br {
@@ -312,15 +333,43 @@ html.dark ::-webkit-scrollbar-thumb:hover { background: #6b7280; }
    PRINT OVERRIDES
    ════════════════════════════════════════════════════════════════ */
 @media print {
-  @page { size: 210mm 297mm; margin: 2mm; }
+  /* Full-bleed pages: each .doc-page is exactly one sheet (210×297mm) with
+     no @page margin, so a 210mm-wide block can never overflow the printable
+     area and get scaled down or clipped by the browser. */
+  @page { size: 210mm 297mm; margin: 0; }
   html { margin: 0; padding: 0; }
   body { margin: 0; padding: 0; background: #fff !important; font-size: 9pt; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
   * { box-shadow: none !important; }
   .no-print { display: none !important; }
   .print-doc { display: none !important; }
   .print-doc.print-active { display: block !important; }
-  .print-doc.print-active + .print-doc.print-active { page-break-before: always; }
-  .print-doc .doc-page { width: 210mm; height: 297mm; transform: none !important; }
+
+  /* One .doc-page = one sheet. break-after on every page (auto only on the
+     very last one) also separates the two BL copies, since all pages are
+     direct children of .print-doc. Pages grow instead of clipping when a
+     pathological row pushes content past 297mm — the footer is pinned to the
+     bottom of the sheet via margin-top:auto when there is room. */
+  .print-doc .doc-page {
+    width: 210mm;
+    min-height: 297mm;
+    height: auto;
+    transform: none !important;
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+    break-after: page;
+    page-break-after: always;
+  }
+  .print-doc .doc-page > * { flex-shrink: 0; }
+  .print-doc .doc-page:last-child { break-after: auto; page-break-after: auto; }
+  .print-doc .doc-page .ftr { margin-top: auto; }
+  .print-doc .ptbl tr { break-inside: avoid; page-break-inside: avoid; }
+
+  /* Continuation pages */
+  .print-doc .page-suite { margin: 0 14mm 3mm; padding-bottom: 2mm; border-bottom: .4mm solid var(--color-navy); }
+  .print-doc .suite-t { font-size: 10pt; }
+  .print-doc .suite-n { font-size: 7pt; }
+
   .print-doc .corner-tl { width: 22mm; height: 22mm; background: repeating-linear-gradient(135deg, var(--color-gold) 0mm, var(--color-gold) 1.5mm, var(--color-navy) 1.5mm, var(--color-navy) 4mm); }
   .print-doc .corner-tr { width: 22mm; height: 22mm; background: repeating-linear-gradient(-135deg, var(--color-gold) 0mm, var(--color-gold) 1.5mm, var(--color-navy) 1.5mm, var(--color-navy) 4mm); }
   .print-doc .corner-bl { width: 16mm; height: 12mm; background: repeating-linear-gradient(-45deg, var(--color-gold) 0mm, var(--color-gold) 1.2mm, transparent 1.2mm, transparent 3.5mm); }

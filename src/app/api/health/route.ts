@@ -1,20 +1,24 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  const checks: Record<string, { status: string; latencyMs?: number }> = {};
+export async function GET(request: NextRequest) {
+  const checks: Record<string, { status: string; latencyMs?: number; error?: string }> = {};
   const startTime = Date.now();
+  // TEMPORARY: ?debug=1 surfaces driver error messages (host/port only, no
+  // credentials) to diagnose the production connection failure. Removed after.
+  const debug = request.nextUrl.searchParams.has("debug");
+  const errMsg = (e: unknown) => (debug ? String(e instanceof Error ? e.message : e).slice(0, 300) : undefined);
 
   // Database check
   try {
     const dbStart = Date.now();
     await prisma.$queryRaw`SELECT 1`;
     checks.database = { status: "ok", latencyMs: Date.now() - dbStart };
-  } catch {
-    checks.database = { status: "error" };
+  } catch (e) {
+    checks.database = { status: "error", ...(errMsg(e) ? { error: errMsg(e) } : {}) };
   }
 
   // Company settings check
@@ -22,8 +26,8 @@ export async function GET() {
     const settingsStart = Date.now();
     const settings = await prisma.companySettings.findUnique({ where: { id: "company_main" }, select: { name: true } });
     checks.companySettings = { status: settings ? "ok" : "missing", latencyMs: Date.now() - settingsStart };
-  } catch {
-    checks.companySettings = { status: "error" };
+  } catch (e) {
+    checks.companySettings = { status: "error", ...(errMsg(e) ? { error: errMsg(e) } : {}) };
   }
 
   // User count check
@@ -32,8 +36,8 @@ export async function GET() {
     const userCount = await prisma.user.count({ where: { status: "ACTIVE" } });
     checks.users = { status: "ok", latencyMs: Date.now() - userStart };
     (checks.users as Record<string, unknown>).activeCount = userCount;
-  } catch {
-    checks.users = { status: "error" };
+  } catch (e) {
+    checks.users = { status: "error", ...(errMsg(e) ? { error: errMsg(e) } : {}) };
   }
 
   // Migration check — schema must include finalized tracking + DEVELOPER role.
@@ -58,8 +62,8 @@ export async function GET() {
       latencyMs: Date.now() - migStart,
     };
     (checks.migrations as Record<string, unknown>).missing = missing;
-  } catch {
-    checks.migrations = { status: "error" };
+  } catch (e) {
+    checks.migrations = { status: "error", ...(errMsg(e) ? { error: errMsg(e) } : {}) };
   }
 
   const allHealthy = Object.values(checks).every((c) => c.status === "ok");

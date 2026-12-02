@@ -1,7 +1,11 @@
 import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
 import crypto from "crypto";
 
-const prisma = new PrismaClient();
+// Prisma 7 requires a driver adapter; CI seeds run against the local test DB.
+const prisma = new PrismaClient({
+  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+});
 
 const TEST_EMAIL = process.env.TEST_EMAIL || "admin@ksy-global.com";
 const TEST_PASSWORD = process.env.TEST_PASSWORD || "Admin@12345";

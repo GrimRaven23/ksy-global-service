@@ -1,5 +1,6 @@
 import { execSync } from "child_process";
 import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
 import { hashPassword } from "../src/lib/auth/password";
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -57,7 +58,10 @@ async function main() {
   }
 
   console.log("\nInitialisation des donnees par defaut...");
-  const prisma = new PrismaClient();
+  // Prisma 7 connects through a driver adapter (pg) instead of the bundled engine.
+  const prisma = new PrismaClient({
+    adapter: new PrismaPg({ connectionString: DATABASE_URL }),
+  });
 
   try {
     await prisma.companySettings.upsert({

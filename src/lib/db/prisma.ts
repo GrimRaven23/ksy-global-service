@@ -12,9 +12,18 @@ function createPrismaClient() {
   }
 
   const isLocal = /localhost|127\.0\.0\.1/.test(url);
-  if (!url.includes("sslmode=") && !isLocal) {
-    const separator = url.includes("?") ? "&" : "?";
-    url = `${url}${separator}sslmode=require`;
+  if (!isLocal && !/([?&])sslmode=disable/.test(url)) {
+    // The database's certificate chain is not in Node's default CA store
+    // ("self-signed certificate in certificate chain"). The previous Prisma
+    // engine did not verify server certificates for sslmode=require, so
+    // normalise to sslmode=no-verify: TLS encryption stays on, verification
+    // is skipped (the pattern Supabase documents for node-postgres).
+    if (/([?&])sslmode=[^&]*/.test(url)) {
+      url = url.replace(/([?&])sslmode=[^&]*/, "$1sslmode=no-verify");
+    } else {
+      const separator = url.includes("?") ? "&" : "?";
+      url = `${url}${separator}sslmode=no-verify`;
+    }
     process.env.DATABASE_URL = url;
   }
 

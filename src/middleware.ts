@@ -116,7 +116,11 @@ export async function middleware(request: NextRequest) {
     return new NextResponse("Server configuration error", { status: 503 });
   }
 
-  if (pathname === "/api/auth/login" && request.method === "POST") {
+  // CI/E2E runs exercise dozens of logins and API calls from a single IP in
+  // minutes; the job sets RATE_LIMIT_DISABLED=true (never set in production).
+  const rateLimitsEnabled = process.env.RATE_LIMIT_DISABLED !== "true";
+
+  if (rateLimitsEnabled && pathname === "/api/auth/login" && request.method === "POST") {
     const ip = getClientIp(request);
     const { allowed, retryAfter, limit, resetAt } = checkRateLimit(`login:${ip}`, 5, 10 * 60 * 1000);
     if (!allowed) {
@@ -131,7 +135,7 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  if (pathname.startsWith("/api/") && !pathname.startsWith("/api/auth/") && !pathname.startsWith("/api/health")) {
+  if (rateLimitsEnabled && pathname.startsWith("/api/") && !pathname.startsWith("/api/auth/") && !pathname.startsWith("/api/health")) {
     const ip = getClientIp(request);
     const { allowed, retryAfter, limit, resetAt } = checkRateLimit(`api:${ip}`, 100, 60 * 1000);
     if (!allowed) {

@@ -16,8 +16,8 @@
   --color-bg-warm: #f8f7f4;
   --color-surface: #ffffff;
   --color-txt: #1a1a2e;
-  --color-txt2: #6b7280;
-  --color-txt3: #6b7280;
+  --color-txt2: #656c7a; /* ≥4.5:1 on --color-bg (#f4f5f7): WCAG AA for small text */
+  --color-txt3: #656c7a;
   --color-bdr: #e5e7eb;
   --color-bdr-light: #f3f4f6;
   --color-red: #c0392b;

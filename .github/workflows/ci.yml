@@ -89,6 +89,11 @@ jobs:
       DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/ksy_test"
       DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/ksy_test"
       SESSION_SECRET: "ci-test-secret-that-is-at-least-32-characters-long"
+      # The suite performs dozens of logins/API calls from one IP in minutes;
+      # production rate limits would 429 legitimate test traffic.
+      RATE_LIMIT_DISABLED: "true"
+      TEST_EMAIL: "admin@ksy-global.com"
+      TEST_PASSWORD: "Admin@12345"
     services:
       postgres:
         image: postgres:16

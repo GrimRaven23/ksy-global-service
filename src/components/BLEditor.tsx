@@ -9,8 +9,9 @@ import { SectionTitle, Field, Button, StatusBadge } from "@/components/ui";
 import { useToast } from "@/components/Toast";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Company, DEFAULT_COMPANY } from "@/lib/company-defaults";
-import { Save } from "lucide-react";
+import { Save, Download } from "lucide-react";
 import { csrfFetch } from "@/lib/csrf";
+import { exportPrintAreaToPdf } from "@/lib/pdf-download";
 
 interface BLProduct {
   designation: string;
@@ -74,6 +75,7 @@ export default function BLEditor() {
   const toast = useToast();
   const { confirm } = useConfirm();
   const [printCopies, setPrintCopies] = useState<0 | 1 | 2>(0);
+  const [isDownloading, setIsDownloading] = useState(false);
   const printRef = useRef<HTMLDivElement>(null);
 
   const docNum = doc.num || `BL-${curYear()}-${padN(1)}`;
@@ -241,26 +243,32 @@ export default function BLEditor() {
     return () => window.removeEventListener("beforeunload", handler);
   }, []);
 
-  const handlePrint = useCallback(async (copies: 1 | 2) => {
-    if (doc.id && isDirty.current) {
-      const payload = buildPayload(doc);
+  // Persist unsaved edits before producing a document (print or PDF download)
+  // so the output always matches what is on screen. Returns false on failure.
+  const syncBeforeOutput = useCallback(
+    async (label: string): Promise<boolean> => {
+      if (!doc.id || !isDirty.current) return true;
       try {
         const res = await csrfFetch(`/api/delivery?id=${doc.id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(buildPayload(doc)),
         });
         if (res.ok) {
           isDirty.current = false;
-        } else {
-          toast.error("Erreur de sauvegarde avant impression.");
-          return;
+          return true;
         }
       } catch {
-        toast.error("Erreur de sauvegarde avant impression.");
-        return;
+        // Reported through the toast below.
       }
-    }
+      toast.error(`Erreur de sauvegarde avant ${label}.`);
+      return false;
+    },
+    [doc, toast]
+  );
+
+  const handlePrint = useCallback(async (copies: 1 | 2) => {
+    if (!(await syncBeforeOutput("impression"))) return;
     setPrintCopies(copies);
     setTimeout(() => {
       window.print();
@@ -279,7 +287,43 @@ export default function BLEditor() {
         }),
       }).catch(() => {});
     }
-  }, [doc, toast]);
+  }, [doc, syncBeforeOutput]);
+
+  // Same BL saved as a .pdf file — both copies in one document, so it can be
+  // shared from a phone without going through the print dialog.
+  const handleDownload = useCallback(async () => {
+    if (isDownloading) return;
+    if (!(await syncBeforeOutput("téléchargement"))) return;
+
+    setIsDownloading(true);
+    setPrintCopies(2);
+    try {
+      // Give React a beat to mount the copies and the browser to lay them out.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const pages = await exportPrintAreaToPdf(printRef.current, docNum);
+      toast.success(`PDF téléchargé — ${pages} page${pages > 1 ? "s" : ""}.`);
+      if (doc.id) {
+        csrfFetch("/api/audit/log", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "DELIVERY_NOTE_PRINTED",
+            entityType: "delivery_note",
+            entityId: doc.id,
+            entityNum: doc.num,
+            details: { mode: "pdf-download", copies: 2, pages },
+          }),
+        }).catch(() => {});
+      }
+    } catch {
+      toast.error(
+        "Impossible de générer le PDF. Vous pouvez aussi utiliser « Imprimer » puis « Enregistrer au format PDF »."
+      );
+    } finally {
+      setIsDownloading(false);
+      setPrintCopies(0);
+    }
+  }, [isDownloading, syncBeforeOutput, doc, docNum, toast]);
 
   const handleNew = async () => {
     const ok = await confirm("Créer un nouveau document ? Les données non sauvegardées seront perdues.");
@@ -543,6 +587,15 @@ export default function BLEditor() {
               </button>
               <button onClick={() => handlePrint(2)} className="bg-gold text-navy border-none px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-md text-[10px] sm:text-xs font-bold cursor-pointer hover:bg-[#b89840]">
                 2 ex.
+              </button>
+              <button
+                onClick={handleDownload}
+                disabled={isDownloading}
+                className="bg-white dark:bg-surface text-navy dark:text-white border border-navy px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-md text-[11px] sm:text-xs font-semibold cursor-pointer hover:bg-navy/5 disabled:opacity-60 disabled:cursor-wait flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">{isDownloading ? "Génération…" : "Télécharger PDF"}</span>
+                <span className="sm:hidden">{isDownloading ? "…" : "PDF"}</span>
               </button>
             </div>
           </div>

@@ -9,8 +9,9 @@ import { Card, SectionTitle, Field, Button, StatusBadge } from "@/components/ui"
 import { useToast } from "@/components/Toast";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Company, DEFAULT_COMPANY } from "@/lib/company-defaults";
-import { Save, Copy, UserPlus } from "lucide-react";
+import { Save, Copy, UserPlus, Download } from "lucide-react";
 import { csrfFetch } from "@/lib/csrf";
+import { exportPrintAreaToPdf } from "@/lib/pdf-download";
 
 interface Product {
   designation: string;
@@ -69,7 +70,9 @@ export default function DocumentEditor({ type }: { type: "pf" | "df" }) {
   const [company, setCompany] = useState<Company | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
+  const printAreaRef = useRef<HTMLDivElement>(null);
   const [printActive, setPrintActive] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
   const isDirty = useRef(false);
   const isInitialLoad = useRef(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -241,26 +244,32 @@ export default function DocumentEditor({ type }: { type: "pf" | "df" }) {
     }
   };
 
-  const handlePrint = useCallback(async () => {
-    if (doc.id && isDirty.current) {
-      const payload = buildPayload(doc);
+  // Persist unsaved edits before producing a document (print or PDF download)
+  // so the output always matches what is on screen. Returns false on failure.
+  const syncBeforeOutput = useCallback(
+    async (label: string): Promise<boolean> => {
+      if (!doc.id || !isDirty.current) return true;
       try {
         const res = await csrfFetch(`/api/documents?id=${doc.id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify(buildPayload(doc)),
         });
         if (res.ok) {
           isDirty.current = false;
-        } else {
-          toast.error("Erreur de sauvegarde avant impression.");
-          return;
+          return true;
         }
       } catch {
-        toast.error("Erreur de sauvegarde avant impression.");
-        return;
+        // Reported through the toast below.
       }
-    }
+      toast.error(`Erreur de sauvegarde avant ${label}.`);
+      return false;
+    },
+    [doc, buildPayload, toast]
+  );
+
+  const handlePrint = useCallback(async () => {
+    if (!(await syncBeforeOutput("impression"))) return;
     setPrintActive(true);
     setTimeout(() => {
       window.print();
@@ -279,7 +288,43 @@ export default function DocumentEditor({ type }: { type: "pf" | "df" }) {
         }),
       }).catch(() => {});
     }
-  }, [doc, type, buildPayload, toast]);
+  }, [doc, type, syncBeforeOutput]);
+
+  // Same document, saved as a .pdf file instead of sent to a printer — works
+  // on phones and desktops, and needs no "print to PDF" step in the dialog.
+  const handleDownload = useCallback(async () => {
+    if (isDownloading) return;
+    if (!(await syncBeforeOutput("téléchargement"))) return;
+
+    setIsDownloading(true);
+    setPrintActive(true);
+    try {
+      // Give React a beat to mount the print area and the browser to lay it out.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const pages = await exportPrintAreaToPdf(printAreaRef.current, docNum);
+      toast.success(`PDF téléchargé — ${pages} page${pages > 1 ? "s" : ""}.`);
+      if (doc.id) {
+        csrfFetch("/api/audit/log", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "DOCUMENT_PRINTED",
+            entityType: "document",
+            entityId: doc.id,
+            entityNum: doc.num,
+            details: { type, mode: "pdf-download", pages },
+          }),
+        }).catch(() => {});
+      }
+    } catch {
+      toast.error(
+        "Impossible de générer le PDF. Vous pouvez aussi utiliser « Imprimer » puis « Enregistrer au format PDF »."
+      );
+    } finally {
+      setIsDownloading(false);
+      setPrintActive(false);
+    }
+  }, [isDownloading, syncBeforeOutput, doc, docNum, type, toast]);
 
   const autoSave = useDebounce(async (documentData: DocData) => {
     if (!documentData.id || !isDirty.current || isInitialLoad.current) return;
@@ -557,6 +602,15 @@ export default function DocumentEditor({ type }: { type: "pf" | "df" }) {
               </Button>
               <button onClick={handlePrint} className="bg-navy text-white border-none px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-md text-[11px] sm:text-xs font-semibold cursor-pointer hover:bg-navy-l">
                 Imprimer
+              </button>
+              <button
+                onClick={handleDownload}
+                disabled={isDownloading}
+                className="bg-white dark:bg-surface text-navy dark:text-white border border-navy px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-md text-[11px] sm:text-xs font-semibold cursor-pointer hover:bg-navy/5 disabled:opacity-60 disabled:cursor-wait flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">{isDownloading ? "Génération…" : "Télécharger PDF"}</span>
+                <span className="sm:hidden">{isDownloading ? "…" : "Télécharger"}</span>
               </button>
               {doc.id && doc.status === "DRAFT" && (
                 <>
@@ -877,7 +931,7 @@ export default function DocumentEditor({ type }: { type: "pf" | "df" }) {
 
       {/* Hidden print area */}
       {printActive && (
-        <div className="print-doc print-active">
+        <div ref={printAreaRef} className="print-doc print-active">
           <DocumentPrintTemplate type={type} doc={doc} company={company} calc={calc} docNum={docNum} />
         </div>
       )}

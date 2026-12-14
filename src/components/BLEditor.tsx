@@ -670,7 +670,7 @@ export default function BLEditor() {
                           <input type="text" value={p.designation} onChange={(e) => updateProduct(i, "designation", e.target.value)} placeholder="Désignation" disabled={!isDraft} className="w-full px-1.5 py-1 bg-white dark:bg-surface border border-bdr rounded text-[11px] disabled:opacity-50" />
                         </td>
                         <td className="py-1.5 px-1.5">
-                          <input type="number" value={p.quantity} min={0} onChange={(e) => updateProduct(i, "quantity", e.target.value)} disabled={!isDraft} className="w-full px-1.5 py-1 bg-white dark:bg-surface border border-bdr rounded text-[11px] text-right disabled:opacity-50" />
+                          <input type="number" value={p.quantity} min={0} onChange={(e) => updateProduct(i, "quantity", e.target.value)} disabled={!isDraft} aria-label={`Quantité ligne ${i + 1}`} className="w-full px-1.5 py-1 bg-white dark:bg-surface border border-bdr rounded text-[11px] text-right disabled:opacity-50" />
                         </td>
                         <td className="py-1.5 px-1.5">
                           <input type="text" value={p.observation} onChange={(e) => updateProduct(i, "observation", e.target.value)} placeholder="Observation" disabled={!isDraft} className="w-full px-1.5 py-1 bg-white dark:bg-surface border border-bdr rounded text-[11px] disabled:opacity-50" />

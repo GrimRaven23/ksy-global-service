@@ -8,15 +8,15 @@ test.describe("Dashboard", () => {
 
   test("shows stat cards", async ({ page }) => {
     await expect(page.locator("text=Documents").first()).toBeVisible();
-    await expect(page.locator("text=Revenus").first()).toBeVisible();
-    await expect(page.locator("text=Ce mois").first()).toBeVisible();
+    await expect(page.locator("text=Chiffre finalisé").first()).toBeVisible();
+    await expect(page.locator("text=Créés ce mois").first()).toBeVisible();
     await expect(page.locator("text=Bons de livraison").first()).toBeVisible();
   });
 
   test("shows quick action buttons based on role", async ({ page }) => {
-    const createPF = page.locator('a[href="/proforma"]');
-    const createDF = page.locator('a[href="/definitive"]');
-    const createBL = page.locator('a[href="/bl"]');
+    const createPF = page.locator('a[href="/proforma"]').first();
+    const createDF = page.locator('a[href="/definitive"]').first();
+    const createBL = page.locator('a[href="/bl"]').first();
 
     const anyVisible =
       (await createPF.isVisible().catch(() => false)) ||

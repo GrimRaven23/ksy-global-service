@@ -14,7 +14,7 @@ test.describe("Company Settings Persistence", () => {
   test("company settings can be saved and persist with empty optional fields", async ({ page }) => {
     await page.waitForLoadState("networkidle");
 
-    const nameInput = page.locator("input[name='name'], #company-name").first();
+    const nameInput = page.locator("#nom");
     await expect(nameInput).toBeVisible({ timeout: 5000 });
     const originalName = await nameInput.inputValue();
 
@@ -35,7 +35,7 @@ test.describe("Company Settings Persistence", () => {
     await page.reload();
     await page.waitForLoadState("networkidle");
 
-    const nameAfterReload = page.locator("input[name='name'], #company-name").first();
+    const nameAfterReload = page.locator("#nom");
     await expect(nameAfterReload).toBeVisible({ timeout: 5000 });
     const reloadedName = await nameAfterReload.inputValue();
     expect(reloadedName).toBe(originalName);
@@ -44,16 +44,18 @@ test.describe("Company Settings Persistence", () => {
   test("empty email/website fields do not show 'undefined' or 'null'", async ({ page }) => {
     await page.waitForLoadState("networkidle");
 
-    const pageContent = await page.content();
-    expect(pageContent).not.toContain("undefined");
-    expect(pageContent).not.toContain(">null<");
-    expect(pageContent).not.toContain("null</");
+    // Assert on what the user actually sees — raw page.content() always contains
+    // "undefined" inside Next.js flight/RSC inline scripts, which is not UI output.
+    const visibleText = await page.locator("body").innerText();
+    expect(visibleText).not.toContain("undefined");
+    expect(visibleText).not.toContain("null");
 
-    const emailInput = page.locator("input[type='email'], input[name='email']").first();
-    if (await emailInput.isVisible({ timeout: 3000 }).catch(() => false)) {
-      const emailValue = await emailInput.inputValue();
-      expect(emailValue).not.toBe("undefined");
-      expect(emailValue).not.toBe("null");
-    }
+    const emailValue = await page.locator("#email").inputValue().catch(() => "");
+    expect(emailValue).not.toBe("undefined");
+    expect(emailValue).not.toBe("null");
+
+    const webValue = await page.locator("#site-web").inputValue().catch(() => "");
+    expect(webValue).not.toBe("undefined");
+    expect(webValue).not.toBe("null");
   });
 });

@@ -7,8 +7,8 @@ test.describe("Documents Page", () => {
   });
 
   test("page loads with document list", async ({ page }) => {
-    await expect(page.locator("text=Documents")).toBeVisible();
-    await expect(page.locator("text=Rechercher")).toBeVisible();
+    await expect(page.locator("text=Documents").first()).toBeVisible();
+    await expect(page.locator('input[placeholder*="Rechercher"]')).toBeVisible();
   });
 
   test("search input is functional", async ({ page }) => {
@@ -21,8 +21,8 @@ test.describe("Documents Page", () => {
 
   test("type filter pills are present", async ({ page }) => {
     await expect(page.locator("text=Tous").first()).toBeVisible();
-    await expect(page.locator("text=Proforma")).toBeVisible();
-    await expect(page.locator("text=Definitive")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Pro Forma", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Définitive", exact: true })).toBeVisible();
   });
 
   test("status filter pills are present", async ({ page }) => {
@@ -44,6 +44,6 @@ test.describe("Documents Page", () => {
   test("navigation to definitive editor works", async ({ page }) => {
     await page.goto("/definitive");
     await page.waitForLoadState("networkidle");
-    await expect(page.locator("text=Definitive").first()).toBeVisible({ timeout: 5000 });
+    await expect(page.locator("text=Facture Définitive").first()).toBeVisible({ timeout: 5000 });
   });
 });

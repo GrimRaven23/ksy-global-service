@@ -672,8 +672,9 @@ export default function DocumentEditor({ type }: { type: "pf" | "df" }) {
                 <Field label="Référence commande" value={doc.ref} placeholder="REF-2026/001" onChange={(v) => updateField("ref", v)} disabled={!isDraft} />
                 {!isPF && (
                   <div className="mb-2 last:mb-0">
-                    <label className="block text-[10px] font-semibold text-txt2 uppercase tracking-wide mb-0.5">Mode de vente</label>
+                    <label htmlFor="sale-mode" className="block text-[10px] font-semibold text-txt2 uppercase tracking-wide mb-0.5">Mode de vente</label>
                     <select
+                      id="sale-mode"
                       value={doc.saleMode}
                       onChange={(e) => updateField("saleMode", e.target.value)}
                       disabled={!isDraft}
@@ -762,6 +763,7 @@ export default function DocumentEditor({ type }: { type: "pf" | "df" }) {
                       checked={doc.tvaOn}
                       onChange={(e) => updateField("tvaOn", e.target.checked)}
                       disabled={!isDraft}
+                      aria-label="Activer la TVA"
                       className="sr-only"
                     />
                     <span className={`absolute inset-0 rounded-full transition-colors ${doc.tvaOn ? "bg-gold" : "bg-gray-400"}`} />
@@ -772,8 +774,9 @@ export default function DocumentEditor({ type }: { type: "pf" | "df" }) {
 
               {doc.tvaOn && (
                 <div className="flex items-center gap-2 mb-2.5 px-3 py-2 bg-gold-bg border border-gold rounded text-xs">
-                  <label className="font-semibold text-navy dark:text-white whitespace-nowrap">Taux TVA (%)</label>
+                  <label htmlFor="tva-rate" className="font-semibold text-navy dark:text-white whitespace-nowrap">Taux TVA (%)</label>
                   <input
+                    id="tva-rate"
                     type="number"
                     value={doc.tvaRate}
                     min={0}
@@ -809,10 +812,10 @@ export default function DocumentEditor({ type }: { type: "pf" | "df" }) {
                             <input type="text" value={p.designation} onChange={(e) => updateProduct(i, "designation", e.target.value)} placeholder="Désignation" disabled={!isDraft} className="w-full px-1.5 py-1 bg-white dark:bg-surface border border-bdr rounded text-[11px] disabled:opacity-50" />
                           </td>
                           <td className="py-1.5 px-1.5">
-                            <input type="number" value={p.quantity} min={0} onChange={(e) => updateProduct(i, "quantity", e.target.value)} disabled={!isDraft} className="w-full px-1.5 py-1 bg-white dark:bg-surface border border-bdr rounded text-[11px] text-right disabled:opacity-50" />
+                            <input type="number" value={p.quantity} min={0} onChange={(e) => updateProduct(i, "quantity", e.target.value)} disabled={!isDraft} aria-label={`Quantité ligne ${i + 1}`} className="w-full px-1.5 py-1 bg-white dark:bg-surface border border-bdr rounded text-[11px] text-right disabled:opacity-50" />
                           </td>
                           <td className="py-1.5 px-1.5">
-                            <input type="number" value={p.price} min={0} onChange={(e) => updateProduct(i, "price", e.target.value)} disabled={!isDraft} className="w-full px-1.5 py-1 bg-white dark:bg-surface border border-bdr rounded text-[11px] text-right disabled:opacity-50" />
+                            <input type="number" value={p.price} min={0} onChange={(e) => updateProduct(i, "price", e.target.value)} disabled={!isDraft} aria-label={`Prix unitaire ligne ${i + 1}`} className="w-full px-1.5 py-1 bg-white dark:bg-surface border border-bdr rounded text-[11px] text-right disabled:opacity-50" />
                           </td>
                           <td className="text-right py-1.5 px-1.5 font-semibold text-navy dark:text-white whitespace-nowrap">
                             {fmtNum(lineTotal)} F

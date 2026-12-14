@@ -14,12 +14,12 @@ test.describe("Delivery Notes (BL)", () => {
 
   test("shows delivery info fields", async ({ page }) => {
     await page.waitForLoadState("networkidle");
-    await expect(page.locator("text=Numero du bon")).toBeVisible({ timeout: 5000 });
+    await expect(page.locator("text=N° du bon")).toBeVisible({ timeout: 5000 });
   });
 
   test("shows client section", async ({ page }) => {
     await page.waitForLoadState("networkidle");
-    await expect(page.locator("text=Nom / Societe").first()).toBeVisible({ timeout: 5000 });
+    await expect(page.locator("text=Nom / Société").first()).toBeVisible({ timeout: 5000 });
   });
 
   test("save button is present", async ({ page }) => {

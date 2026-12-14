@@ -45,7 +45,14 @@ export default function SettingsPage() {
       csrfFetch("/api/settings").then((r) => r.json()),
     ]).then(([me, data]) => {
       if (!me.user) { router.push("/login"); return; }
-      if (data && !data.error) setCompany({ ...DEFAULT, ...data });
+      if (data && !data.error) {
+        // API rows contain nulls for empty optional columns — normalize them to
+        // "" so inputs never receive null/undefined and the PUT payload stays valid.
+        const clean = Object.fromEntries(
+          Object.entries(data as Record<string, unknown>).filter(([, v]) => v !== null && v !== undefined)
+        );
+        setCompany({ ...DEFAULT, ...clean });
+      }
       setTimeout(() => { isInitialLoad.current = false; }, 100);
       setLoading(false);
     }).catch(() => { router.push("/login"); });
@@ -149,7 +156,7 @@ export default function SettingsPage() {
                   onChange={(v) => update("tvaDefault", v)}
                   options={[{ value: "non", label: "Non" }, { value: "oui", label: "Oui" }]}
                 />
-                <Field label="Taux TVA (%)" value={String(company.tvaRate)} onChange={(v) => update("tvaRate", Number(v) || 0)} type="number" min="0" max="100" />
+                <Field label="Taux TVA (%)" value={String(company.tvaRate ?? 18)} onChange={(v) => update("tvaRate", Number(v) || 0)} type="number" min="0" max="100" />
                 <Field label="Devise" value={company.currency} onChange={(v) => update("currency", v)} />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">

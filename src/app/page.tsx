@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   FileText, Receipt, Truck, BarChart3, Clock, ArrowRight, AlertTriangle,
   Building2, HeartPulse, Inbox, CircleDollarSign,
@@ -166,13 +167,13 @@ export default function Home() {
               {quickActions.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                   {quickActions.map((a) => (
-                    <button
+                    <Link
                       key={a.href + a.label}
-                      onClick={() => router.push(a.href)}
+                      href={a.href}
                       className="inline-flex items-center gap-2 bg-gold text-navy text-xs font-bold px-3.5 py-2 rounded-xl hover:bg-gold-lt transition-all cursor-pointer shadow-md active:scale-[0.98]"
                     >
                       <a.icon className="w-4 h-4" aria-hidden="true" /> {a.label}
-                    </button>
+                    </Link>
                   ))}
                 </div>
               )}

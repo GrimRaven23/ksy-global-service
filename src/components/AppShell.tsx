@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useRouter, usePathname } from "next/navigation";
+import Link from "next/link";
 import {
   LayoutDashboard, FileText, Receipt, Truck, Users, ClipboardList, ShieldCheck,
   Building2, UserRound, LogOut, Menu, X, Plus, HeartPulse, RefreshCw,
@@ -182,8 +183,9 @@ export default function AppShell({ children, hideNav = false }: { children: Reac
                 const active = isActive(item.href);
                 return (
                   <li key={item.href}>
-                    <button
-                      onClick={() => { router.push(item.href); setMobileOpen(false); }}
+                    <Link
+                      href={item.href}
+                      onClick={() => setMobileOpen(false)}
                       aria-current={active ? "page" : undefined}
                       className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] font-semibold transition-all cursor-pointer ${
                         active
@@ -193,7 +195,7 @@ export default function AppShell({ children, hideNav = false }: { children: Reac
                     >
                       <item.icon className="w-4 h-4 shrink-0" aria-hidden="true" />
                       {item.label}
-                    </button>
+                    </Link>
                   </li>
                 );
               })}
@@ -208,13 +210,14 @@ export default function AppShell({ children, hideNav = false }: { children: Reac
             <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gold-lt/80 mb-2 px-1">Créer</p>
             <div className="space-y-1">
               {quickCreate.map((q) => (
-                <button
+                <Link
                   key={q.href}
-                  onClick={() => { router.push(q.href); setMobileOpen(false); }}
+                  href={q.href}
+                  onClick={() => setMobileOpen(false)}
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white/80 hover:text-navy hover:bg-gold transition-colors cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" /> {q.label}
-                </button>
+                </Link>
               ))}
             </div>
           </div>

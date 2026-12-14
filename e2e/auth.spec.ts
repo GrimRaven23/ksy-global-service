@@ -6,7 +6,7 @@ const TEST_PASSWORD = process.env.TEST_PASSWORD || "Admin@12345";
 test.describe("Authentication", () => {
   test("login page renders correctly", async ({ page }) => {
     await page.goto("/login");
-    await expect(page.locator("text=CONNEXION")).toBeVisible();
+    await expect(page.locator("text=Bienvenue")).toBeVisible();
     await expect(page.locator("#login-email")).toBeVisible();
     await expect(page.locator("#login-password")).toBeVisible();
     await expect(page.locator('button[type="submit"]')).toContainText("Se connecter");

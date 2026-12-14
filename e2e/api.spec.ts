@@ -80,7 +80,10 @@ test.describe("API - Customers", () => {
     expect(res.status()).toBe(401);
   });
 
-  test("POST /api/customers creates customer", async ({ request, context }) => {
+  test("POST /api/customers creates customer", async ({ context }) => {
+    // Use context.request so login cookies (session + csrf_token) land in the SAME
+    // jar that context.cookies() reads — the standalone `request` fixture is isolated.
+    const request = context.request;
     const loginRes = await request.post("/api/auth/login", {
       data: { email: TEST_EMAIL, password: TEST_PASSWORD },
     });
@@ -99,17 +102,18 @@ test.describe("API - Customers", () => {
     });
     expect([200, 201]).toContain(res.status());
     const body = await res.json();
-    expect(body.ok).toBe(true);
+    expect(body.id || body.data?.id).toBeTruthy();
 
-    if (body.data?.id) {
-      const delRes = await request.delete(`/api/customers?id=${body.data.id}`, {
+    if (body.id || body.data?.id) {
+      const delRes = await request.delete(`/api/customers?id=${body.id || body.data.id}`, {
         headers: { "x-csrf-token": csrf },
       });
       expect(delRes.ok()).toBeTruthy();
     }
   });
 
-  test("POST /api/customers rejects empty name", async ({ request, context }) => {
+  test("POST /api/customers rejects empty name", async ({ context }) => {
+    const request = context.request;
     const loginRes = await request.post("/api/auth/login", {
       data: { email: TEST_EMAIL, password: TEST_PASSWORD },
     });

@@ -14,15 +14,19 @@ test.describe("Dashboard", () => {
   });
 
   test("shows quick action buttons based on role", async ({ page }) => {
-    const createPF = page.locator('a[href="/proforma"]').first();
-    const createDF = page.locator('a[href="/definitive"]').first();
-    const createBL = page.locator('a[href="/bl"]').first();
-
-    const anyVisible =
-      (await createPF.isVisible().catch(() => false)) ||
-      (await createDF.isVisible().catch(() => false)) ||
-      (await createBL.isVisible().catch(() => false));
-    expect(anyVisible).toBeTruthy();
+    // The app shell loads the session asynchronously (skeleton first), and
+    // isVisible() does not wait — poll until a role-gated link appears.
+    await expect
+      .poll(
+        async () => {
+          for (const href of ["/proforma", "/definitive", "/bl"]) {
+            if (await page.locator(`a[href="${href}"]`).first().isVisible().catch(() => false)) return true;
+          }
+          return false;
+        },
+        { timeout: 15_000 }
+      )
+      .toBe(true);
   });
 
   test("navigates to proforma editor", async ({ page }) => {
